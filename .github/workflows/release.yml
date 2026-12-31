@@ -1,0 +1,38 @@
+name: Release Windows Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build khex.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "build" | Out-Null
+          gcc -Wall -Wextra -Wpedantic -std=c11 -O2 src/main.c -o build/khex.exe
+
+      - name: Install WiX Toolset
+        shell: pwsh
+        run: dotnet tool install --global wix --version 5.0.2
+
+      - name: Build MSI Installer
+        shell: pwsh
+        run: wix build installer/khex.wxs -arch x64 -o build/khex-x64.msi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/khex.exe
+            build/khex-x64.msi
+          generate_release_notes: true
