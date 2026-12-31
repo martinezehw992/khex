@@ -1,4 +1,4 @@
-name: Release Windows Binaries
+name: Release
 
 on:
   push:
@@ -15,11 +15,25 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build khex.exe
+      - name: Extract version from tag
+        id: ver
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "build" | Out-Null
-          gcc -Wall -Wextra -Wpedantic -std=c11 -O2 src/main.c -o build/khex.exe
+          $v = "${{ github.ref_name }}".TrimStart('v')
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Setup MinGW-w64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc
+
+      - name: Build khex.exe
+        shell: msys2 {0}
+        run: |
+          mkdir -p dist
+          gcc -Wall -Wextra -Wpedantic -std=c11 -O2 -D__USE_MINGW_ANSI_STDIO=1 src/main.c -o dist/khex.exe
 
       - name: Install WiX Toolset
         shell: pwsh
@@ -27,12 +41,58 @@ jobs:
 
       - name: Build MSI Installer
         shell: pwsh
-        run: wix build installer/khex.wxs -arch x64 -o build/khex-x64.msi
+        run: |
+          (Get-Content installer/khex.wxs) -replace 'Version="1.0.0.0"', "Version=`"${{ steps.ver.outputs.version }}.0`"" | Set-Content installer/khex.wxs
+          wix build installer/khex.wxs -arch x64 -o dist/khex-x64.msi
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist/*
+
+  build-unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+          - os: macos-latest
+            target: macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and package
+        run: |
+          make
+          mkdir -p dist
+          tar -czf dist/khex-${{ matrix.target }}.tar.gz khex LICENSE README.md
+
+      - name: Upload Unix artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}-release
+          path: dist/*
+
+  publish:
+    needs: [build-windows, build-unix]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: artifacts
+        run: sha256sum * > SHA256SUMS.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            build/khex.exe
-            build/khex-x64.msi
+          files: artifacts/*
           generate_release_notes: true
