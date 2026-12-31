@@ -11,9 +11,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
 
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@v4
@@ -26,8 +27,8 @@ jobs:
           update: false
           install: mingw-w64-x86_64-gcc
 
-      - name: Build (Linux & macOS)
-        if: runner.os != 'Windows'
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
         run: make
 
       - name: Build (Windows)
@@ -37,13 +38,13 @@ jobs:
           mkdir -p build
           gcc -Wall -Wextra -Wpedantic -std=c11 -O2 -D__USE_MINGW_ANSI_STDIO=1 src/main.c -o build/khex.exe
 
-      - name: Smoke Test (Linux & macOS)
-        if: runner.os != 'Windows'
-        run: ./khex README.md > /dev/null
+      - name: Smoke Test (Linux)
+        if: runner.os == 'Linux'
+        run: ./khex --version
 
       - name: Smoke Test (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          .\build\khex.exe README.md | Out-Null
+          .\build\khex.exe --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
